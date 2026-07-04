@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Connect Four</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='42' fill='%23f43f5e'/></svg>" />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <canvas id="confetti"></canvas>
+
+  <main>
+    <header>
+      <h1><span class="w-red">CONNECT</span><span class="w-gold">FOUR</span></h1>
+    </header>
+
+    <section class="table">
+      <aside class="player p1 active" id="card1">
+        <div class="chip red"></div>
+        <div class="pname" id="name1" contenteditable="true" spellcheck="false">Player 1</div>
+        <div class="score" id="score1">0</div>
+        <div class="turn-tag">your turn</div>
+      </aside>
+
+      <div class="board-zone">
+        <div class="ghost-row" id="ghostRow">
+          <div class="ai-bars" id="aiBars"></div>
+          <div class="ghost-disc red" id="ghost"></div>
+        </div>
+        <div class="board-frame">
+          <div class="board-inner" id="boardInner">
+            <div class="board-back"></div>
+            <div class="col-glow" id="colGlow"></div>
+            <div class="discs" id="discs"></div>
+            <div class="board-face"></div>
+            <div class="hit-cols" id="hitCols"></div>
+          </div>
+        </div>
+        <div class="status" id="status">Player 1 starts — click a column</div>
+      </div>
+
+      <aside class="player p2" id="card2">
+        <div class="chip gold"></div>
+        <div class="pname" id="name2" contenteditable="true" spellcheck="false">Player 2</div>
+        <div class="score" id="score2">0</div>
+        <div class="turn-tag">your turn</div>
+        <div class="conf" id="conf" title="MCTS win-confidence for the bot">
+          <div class="conf-track"><div class="conf-fill" id="confFill"></div><div class="conf-mid"></div></div>
+          <div class="conf-label" id="confLabel">confidence —</div>
+        </div>
+      </aside>
+    </section>
+
+    <footer>
+      <button class="btn" id="modeBtn" title="Toggle opponent">🤖 vs AI</button>
+      <button class="btn" id="newRound">New round</button>
+      <button class="btn ghost-btn" id="muteBtn" title="Toggle sound">🔊</button>
+    </footer>
+  </main>
+
+  <div class="banner" id="banner">
+    <div class="banner-card">
+      <div class="banner-disc" id="bannerDisc"></div>
+      <h2 id="bannerText">Player 1 wins!</h2>
+      <button class="btn big" id="playAgain">Play again</button>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

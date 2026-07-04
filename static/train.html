@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Training — Connect Four AlphaZero</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><circle cx='50' cy='50' r='42' fill='%23fbbf24'/></svg>" />
+<style>
+:root {
+  --bg-0:#070a18; --bg-1:#0d1230;
+  --ink:#eef1ff; --ink-dim:#9aa3c7; --ink-mute:#5c6690;
+  --gold:#fbbf24; --gold-hi:#ffe9a3; --gold-lo:#92600a;
+  --red:#f43f5e; --red-hi:#ff9d9d;
+  --card:rgba(255,255,255,.045); --edge:rgba(255,255,255,.09);
+  --grid:rgba(255,255,255,.07);
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+  font-family:"Avenir Next","Segoe UI",system-ui,sans-serif;color:var(--ink);
+  background:
+    radial-gradient(900px 600px at 15% -10%,#23164d 0%,transparent 60%),
+    radial-gradient(800px 500px at 110% 15%,#0e2a5e 0%,transparent 55%),
+    linear-gradient(180deg,var(--bg-1),var(--bg-0) 70%);
+  min-height:100dvh;padding:26px clamp(14px,3vw,40px);
+}
+header{display:flex;flex-wrap:wrap;align-items:baseline;gap:14px 26px;margin-bottom:20px}
+h1{font-size:clamp(1.2rem,2.6vw,1.7rem);font-weight:800;letter-spacing:.12em}
+h1 .gold{color:var(--gold)}
+a.back{color:var(--ink-dim);text-decoration:none;font-size:.85rem}
+a.back:hover{color:var(--ink)}
+.chips{display:flex;gap:10px;flex-wrap:wrap;margin-left:auto}
+.chip{padding:5px 12px;border-radius:999px;background:var(--card);border:1px solid var(--edge);
+  font-size:.74rem;letter-spacing:.06em;color:var(--ink-dim)}
+.chip b{color:var(--ink);font-variant-numeric:tabular-nums}
+.chip.phase b{color:var(--gold)}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(12,1fr)}
+.card{background:var(--card);border:1px solid var(--edge);border-radius:18px;padding:16px 18px;
+  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+.card h2{font-size:.78rem;letter-spacing:.16em;text-transform:uppercase;color:var(--ink-dim);
+  font-weight:700;margin-bottom:12px;display:flex;gap:10px;align-items:baseline}
+.card h2 .sub{font-size:.7rem;letter-spacing:.04em;text-transform:none;color:var(--ink-mute);font-weight:500}
+.c-board{grid-column:span 4;min-width:280px}
+.c-probe{grid-column:span 8}
+.c-loss{grid-column:span 6}
+.c-win{grid-column:span 6}
+@media (max-width:1100px){.c-board,.c-probe,.c-loss,.c-win{grid-column:span 12}}
+
+/* live self-play board */
+.mini-wrap{position:relative;aspect-ratio:7/6;border-radius:12px;padding:8px;
+  background:linear-gradient(160deg,#2b36c9,#151d7a 60%,#12155e);
+  box-shadow:inset 0 2px 2px rgba(255,255,255,.18), 0 10px 30px rgba(0,0,0,.4)}
+.mini{display:grid;grid-template-columns:repeat(7,1fr);grid-template-rows:repeat(6,1fr);gap:6%;height:100%}
+.cell{border-radius:50%;background:#0a0d2e;box-shadow:inset 0 3px 8px rgba(0,0,0,.7);transition:background .25s}
+.cell.p1{background:radial-gradient(circle at 34% 28%,var(--red-hi),var(--red) 48%,#9f1239 94%)}
+.cell.p2{background:radial-gradient(circle at 34% 28%,var(--gold-hi),var(--gold) 48%,var(--gold-lo) 94%)}
+.cell.last{outline:2px solid rgba(255,255,255,.75);outline-offset:1px}
+.sp-bars{display:grid;grid-template-columns:repeat(7,1fr);align-items:end;height:44px;margin:0 8px 6px}
+.sp-cell{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:2px}
+.sp-bar{width:44%;min-height:2px;border-radius:3px 3px 0 0;background:rgba(251,191,36,.4);
+  transition:height .3s cubic-bezier(.2,.9,.3,1)}
+.sp-bar.best{background:var(--gold)}
+.sp-meta{display:flex;justify-content:space-between;margin-top:10px;font-size:.74rem;color:var(--ink-dim);
+  font-variant-numeric:tabular-nums}
+.sp-meta b{color:var(--ink)}
+
+/* probe bars */
+.probe-row{display:flex;gap:26px;align-items:stretch;flex-wrap:wrap}
+.probe-bars{flex:1;min-width:300px;display:grid;grid-template-columns:repeat(7,1fr);align-items:end;height:150px;gap:8px}
+.pb{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:4px}
+.pb .bar{width:60%;min-height:2px;border-radius:4px 4px 0 0;background:rgba(251,191,36,.4);
+  transition:height .5s cubic-bezier(.2,.9,.3,1)}
+.pb .bar.best{background:var(--gold);box-shadow:0 0 12px rgba(251,191,36,.35)}
+.pb .lbl{font-size:.68rem;color:var(--ink-mute)}
+.pb .val{font-size:.66rem;font-weight:700;color:var(--ink-dim);font-variant-numeric:tabular-nums;min-height:1em}
+.probe-note{width:210px;font-size:.8rem;color:var(--ink-dim);line-height:1.55;align-self:center}
+.probe-note b{color:var(--ink)}
+.probe-note .big{font-size:1.5rem;font-weight:800;color:var(--gold);font-variant-numeric:tabular-nums}
+
+/* charts */
+.chart{width:100%;height:240px;position:relative}
+svg{width:100%;height:100%;display:block;overflow:visible}
+.axis{font-size:10px;fill:var(--ink-mute);font-variant-numeric:tabular-nums}
+.gridline{stroke:var(--grid);stroke-width:1}
+.legend{display:flex;gap:16px;font-size:.72rem;color:var(--ink-dim);margin-bottom:4px}
+.legend .key{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.tip{position:absolute;pointer-events:none;background:rgba(10,13,40,.95);border:1px solid var(--edge);
+  border-radius:8px;padding:6px 10px;font-size:.72rem;color:var(--ink);display:none;white-space:nowrap;
+  font-variant-numeric:tabular-nums;z-index:5}
+.empty{color:var(--ink-mute);font-size:.85rem;padding:30px 0;text-align:center}
+</style>
+</head>
+<body>
+<header>
+  <h1>ALPHAZERO <span class="gold">TRAINING</span></h1>
+  <a class="back" href="/">← back to the game</a>
+  <div class="chips">
+    <span class="chip phase">phase <b id="phase">—</b></span>
+    <span class="chip">iteration <b id="iter">—</b></span>
+    <span class="chip">buffer <b id="buffer">—</b></span>
+    <span class="chip">device <b id="device">—</b></span>
+    <span class="chip">elapsed <b id="elapsed">—</b></span>
+  </div>
+</header>
+
+<div class="grid">
+  <div class="card c-board">
+    <h2>Live self-play <span class="sub" id="spTag">waiting for moves…</span></h2>
+    <div class="sp-bars" id="spBars"></div>
+    <div class="mini-wrap"><div class="mini" id="mini"></div></div>
+    <div class="sp-meta">
+      <span>mover value <b id="spValue">—</b></span>
+      <span id="spGames">games this iter: —</span>
+    </div>
+  </div>
+
+  <div class="card c-probe">
+    <h2>Raw intuition — empty board policy <span class="sub">no search: the net’s instant instinct. Watch it discover the center.</span></h2>
+    <div class="probe-row">
+      <div class="probe-bars" id="probeBars"></div>
+      <div class="probe-note">
+        <div>first-move value</div>
+        <div class="big" id="probeValue">—</div>
+        <div id="probeIter">before any training, the policy is uniform noise — <b>≈14%</b> per column.</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card c-loss">
+    <h2>Training loss <span class="sub">per SGD step</span></h2>
+    <div class="legend">
+      <span><span class="key" style="background:var(--gold)"></span>policy (cross-entropy)</span>
+      <span><span class="key" style="background:var(--red)"></span>value (MSE)</span>
+    </div>
+    <div class="chart" id="lossChart"><div class="tip" id="lossTip"></div></div>
+  </div>
+
+  <div class="card c-win">
+    <h2>Getting smarter — arena win-rate <span class="sub">net-MCTS vs rollout-MCTS baseline, after each iteration</span></h2>
+    <div class="chart" id="winChart"><div class="tip" id="winTip"></div></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const COLS = 7, ROWS = 6;
+
+/* ---------- state ---------- */
+const losses = new Map();   // key iter:step -> {x, p, v}
+const winpts = new Map();   // iter -> winrate
+let lossX = 0;
+let probeLatest = null;
+let started = null;
+
+/* ---------- header status ---------- */
+async function pollStatus() {
+  try {
+    const s = await (await fetch("/api/train/status")).json();
+    $("phase").textContent = s.phase ?? "—";
+    $("iter").textContent = s.iter ?? "—";
+    $("buffer").textContent = s.buffer?.toLocaleString() ?? "—";
+    $("device").textContent = s.device ?? "—";
+    if (s.started) started = s.started;
+    if (s.game !== undefined) $("spGames").innerHTML = `games this iter: <b>${s.game}</b>`;
+  } catch {}
+}
+setInterval(pollStatus, 2000); pollStatus();
+setInterval(() => {
+  if (!started) return;
+  const sec = Math.max(0, Date.now()/1000 - started);
+  const h = Math.floor(sec/3600), m = Math.floor(sec%3600/60);
+  $("elapsed").textContent = h ? `${h}h ${m}m` : `${m}m ${Math.floor(sec%60)}s`;
+}, 1000);
+
+/* ---------- live board ---------- */
+const mini = $("mini");
+const cells = [];
+for (let r = ROWS-1; r >= 0; r--) for (let c = 0; c < COLS; c++) {
+  const d = document.createElement("div");
+  d.className = "cell"; d.dataset.rc = `${r},${c}`;
+  mini.appendChild(d); cells.push(d);
+}
+const cellAt = (r,c) => mini.children[(ROWS-1-r)*COLS + c];
+const spBars = $("spBars");
+for (let c = 0; c < COLS; c++) {
+  const w = document.createElement("div"); w.className = "sp-cell";
+  const b = document.createElement("div"); b.className = "sp-bar";
+  w.appendChild(b); spBars.appendChild(w);
+}
+
+function renderMove(e) {
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const v = e.board[r][c];
+    const el = cellAt(r,c);
+    el.className = "cell" + (v === 1 ? " p1" : v === -1 ? " p2" : "");
+  }
+  // the move being made lands above current height in e.col
+  const h = e.board.map((row,r)=>row[e.col]).filter(v=>v!==0).length;
+  const landing = cellAt(h, e.col);
+  if (landing) { landing.className = "cell last " + (e.player === 1 ? "p1" : "p2"); }
+  const maxV = Math.max(...e.visits, 1);
+  const best = e.visits.indexOf(maxV);
+  [...spBars.children].forEach((w, c) => {
+    const b = w.firstChild;
+    b.style.height = `${(e.visits[c]/maxV)*92}%`;
+    b.classList.toggle("best", c === best);
+  });
+  $("spTag").textContent = `iter ${e.iter} · game ${e.game+1} · ply ${e.ply+1}`;
+  const v = e.value;
+  $("spValue").textContent = (v>0?"+":"") + v.toFixed(2);
+  $("spValue").style.color = v > 0.15 ? "var(--gold)" : v < -0.15 ? "var(--red-hi)" : "var(--ink)";
+}
+function renderGameEnd(e) {
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const v = e.board[r][c];
+    cellAt(r,c).className = "cell" + (v === 1 ? " p1" : v === -1 ? " p2" : "");
+  }
+  (e.win_line||[]).forEach(([r,c]) => cellAt(r,c).classList.add("last"));
+}
+
+/* ---------- probe bars ---------- */
+const probeBars = $("probeBars");
+for (let c = 0; c < COLS; c++) {
+  const w = document.createElement("div"); w.className = "pb";
+  w.innerHTML = `<span class="val"></span><div class="bar"></div><span class="lbl">${c+1}</span>`;
+  probeBars.appendChild(w);
+}
+function renderProbe(e) {
+  probeLatest = e;
+  const maxP = Math.max(...e.policy, 1e-9);
+  const best = e.policy.indexOf(maxP);
+  [...probeBars.children].forEach((w, c) => {
+    const bar = w.querySelector(".bar"), val = w.querySelector(".val");
+    bar.style.height = `${(e.policy[c]/maxP)*82}%`;
+    bar.classList.toggle("best", c === best);
+    val.textContent = e.policy[c] >= 0.08 || c === best ? `${Math.round(e.policy[c]*100)}%` : "";
+  });
+  $("probeValue").textContent = (e.value>0?"+":"") + e.value.toFixed(2);
+  $("probeIter").innerHTML = e.iter === 0
+    ? `untrained — random instinct (≈14% per column)`
+    : `after iteration <b>${e.iter}</b>. Perfect play favors the <b>center</b>.`;
+}
+
+/* ---------- charts (hand-rolled SVG) ---------- */
+const NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs) { const n = document.createElementNS(NS, tag);
+  for (const [k,v] of Object.entries(attrs)) n.setAttribute(k, v); return n; }
+
+function drawLineChart(host, tipEl, seriesList, opts) {
+  const W = host.clientWidth, H = host.clientHeight;
+  const m = {l: 38, r: 14, t: 8, b: 22};
+  host.querySelectorAll("svg").forEach(s => s.remove());
+  const svg = el("svg", {viewBox: `0 0 ${W} ${H}`});
+  host.appendChild(svg);
+  const pts = seriesList.flatMap(s => s.data);
+  if (!pts.length) { if (!host.querySelector(".empty")) {
+      const d = document.createElement("div"); d.className = "empty";
+      d.textContent = opts.emptyMsg; host.appendChild(d); } return; }
+  host.querySelector(".empty")?.remove();
+
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  const x0 = Math.min(...xs), x1 = Math.max(...xs, x0 + 1);
+  let y0 = opts.yMin ?? Math.min(...ys), y1 = opts.yMax ?? Math.max(...ys);
+  if (y0 === y1) { y0 -= 0.5; y1 += 0.5; }
+  const pad = (y1 - y0) * 0.08; if (opts.yMin === undefined) y0 -= pad; if (opts.yMax === undefined) y1 += pad;
+  const X = x => m.l + (x - x0) / (x1 - x0) * (W - m.l - m.r);
+  const Y = y => H - m.b - (y - y0) / (y1 - y0) * (H - m.t - m.b);
+
+  for (let i = 0; i <= 3; i++) {
+    const yv = y0 + (y1 - y0) * i / 3;
+    svg.appendChild(el("line", {x1: m.l, x2: W - m.r, y1: Y(yv), y2: Y(yv), class: "gridline"}));
+    const t = el("text", {x: m.l - 6, y: Y(yv) + 3, "text-anchor": "end", class: "axis"});
+    t.textContent = opts.fmtY(yv); svg.appendChild(t);
+  }
+  const tx0 = el("text", {x: m.l, y: H - 6, class: "axis"}); tx0.textContent = opts.fmtX(x0);
+  const tx1 = el("text", {x: W - m.r, y: H - 6, "text-anchor": "end", class: "axis"}); tx1.textContent = opts.fmtX(x1);
+  svg.appendChild(tx0); svg.appendChild(tx1);
+
+  if (opts.refY !== undefined) {
+    svg.appendChild(el("line", {x1: m.l, x2: W - m.r, y1: Y(opts.refY), y2: Y(opts.refY),
+      stroke: "rgba(255,255,255,.3)", "stroke-dasharray": "4 5", "stroke-width": 1}));
+    const t = el("text", {x: W - m.r, y: Y(opts.refY) - 5, "text-anchor": "end", class: "axis"});
+    t.textContent = opts.refLabel; svg.appendChild(t);
+  }
+
+  for (const s of seriesList) {
+    if (!s.data.length) continue;
+    const d = s.data.map((p,i) => `${i?"L":"M"}${X(p.x).toFixed(1)},${Y(p.y).toFixed(1)}`).join("");
+    svg.appendChild(el("path", {d, fill: "none", stroke: s.color, "stroke-width": 2,
+      "stroke-linejoin": "round", "stroke-linecap": "round"}));
+    if (opts.markers && s.data.length <= 60) for (const p of s.data)
+      svg.appendChild(el("circle", {cx: X(p.x), cy: Y(p.y), r: 4, fill: s.color,
+        stroke: "#0d1230", "stroke-width": 2}));
+    const last = s.data[s.data.length - 1];
+    const t = el("text", {x: X(last.x) + 6, y: Y(last.y) + 3, class: "axis", fill: "var(--ink-dim)"});
+    t.textContent = opts.fmtY(last.y); svg.appendChild(t);
+  }
+
+  svg.onmousemove = ev => {
+    const r = svg.getBoundingClientRect();
+    const mx = (ev.clientX - r.left) * (W / r.width);
+    let bestP = null, bestD = 1e9, bestS = null;
+    for (const s of seriesList) for (const p of s.data) {
+      const d = Math.abs(X(p.x) - mx); if (d < bestD) { bestD = d; bestP = p; bestS = s; }
+    }
+    if (!bestP || bestD > 40) { tipEl.style.display = "none"; return; }
+    tipEl.innerHTML = seriesList.map(s => {
+      const q = s.data.find(p => p.x === bestP.x);
+      return q ? `<span style="color:${s.color}">●</span> ${s.name}: <b>${opts.fmtY(q.y)}</b>` : "";
+    }).filter(Boolean).join("<br>") + `<br><span style="color:var(--ink-mute)">${opts.fmtX(bestP.x)}</span>`;
+    tipEl.style.display = "block";
+    tipEl.style.left = Math.min(X(bestP.x) / W * r.width + 12, r.width - 130) + "px";
+    tipEl.style.top = "10px";
+  };
+  svg.onmouseleave = () => tipEl.style.display = "none";
+}
+
+let redrawQueued = false;
+function redraw() {
+  if (redrawQueued) return;
+  redrawQueued = true;
+  requestAnimationFrame(() => {
+    redrawQueued = false;
+    const L = [...losses.values()].sort((a,b) => a.x - b.x);
+    drawLineChart($("lossChart"), $("lossTip"),
+      [{name: "policy", color: "var(--gold)", data: L.map(p => ({x: p.x, y: p.p}))},
+       {name: "value",  color: "var(--red)",  data: L.map(p => ({x: p.x, y: p.v}))}],
+      {fmtY: y => y.toFixed(2), fmtX: x => `step ${x}`, emptyMsg: "loss appears once training starts"});
+    const Wp = [...winpts.entries()].sort((a,b) => a[0]-b[0]).map(([it,w]) => ({x: it, y: w*100}));
+    drawLineChart($("winChart"), $("winTip"),
+      [{name: "win-rate", color: "var(--gold)", data: Wp}],
+      {fmtY: y => Math.round(y) + "%", fmtX: x => `iter ${x}`, yMin: 0, yMax: 100,
+       refY: 50, refLabel: "even with baseline", markers: true,
+       emptyMsg: "win-rate appears after the first arena evaluation"});
+  });
+}
+window.addEventListener("resize", redraw);
+
+/* ---------- event stream ---------- */
+const es = new EventSource("/api/train/events");
+let trainSteps = 200;
+es.onmessage = ev => {
+  const e = JSON.parse(ev.data);
+  switch (e.t) {
+    case "run_start": trainSteps = e.config?.train_steps ?? 200; break;
+    case "move": renderMove(e); break;
+    case "game_end": renderGameEnd(e); break;
+    case "train":
+      losses.set(`${e.iter}:${e.step}`, {x: (e.iter-1)*trainSteps + e.step, p: e.policy_loss, v: e.value_loss});
+      redraw(); break;
+    case "probe": renderProbe(e); break;
+    case "eval": winpts.set(e.iter, e.winrate); redraw(); break;
+  }
+};
+redraw();
+</script>
+</body>
+</html>
